@@ -3,14 +3,16 @@
 // Building blocks shared by the 3D models (D-25): swept bands, stone heads for each setting,
 // instanced accent stones and metal beads, and raised text in the chosen font.
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useLoader } from "@react-three/fiber";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useFrame, useLoader } from "@react-three/fiber";
 import * as THREE from "three";
 import { FontLoader } from "three/examples/jsm/loaders/FontLoader.js";
 import { TextGeometry } from "three/examples/jsm/geometries/TextGeometry.js";
 import type { CutOption, FinishOption, GemstoneOption } from "@/types";
 import { MetalMaterial } from "./metal";
 import { ACCENT_GEM, GemMaterial, Stone, cutKeyOf, outline, stoneGeometry } from "./stones";
+import { PART_OFFSET, type PartId } from "@/lib/customization/parts";
+import { Part, PartsScope, StudioContext } from "./studio";
 
 export const TAU = Math.PI * 2;
 export const DEFAULT_TEXT_FONT = "/fonts/playfair-display.typeface.json";
@@ -229,6 +231,7 @@ export function Head({
   cut,
   finish,
   prongs = 4,
+  stonePart = "center",
 }: {
   setting?: SettingKey;
   r: number;
@@ -236,12 +239,30 @@ export function Head({
   cut: CutOption | null;
   finish: FinishOption;
   prongs?: number;
+  /** which part of the ring this stone is in the part guide */
+  stonePart?: Extract<PartId, "center" | "side">;
 }) {
   const key = gem.surface === "pearl" ? "round" : cutKeyOf(cut);
   const bezel = useMemo(() => (setting === "bezel" ? shapeRing(key, r * 1.13, r * 0.98, r * 0.32) : null), [setting, key, r]);
-  const rail = useMemo(() => (setting === "basket" ? shapeRing(key, r * 0.86, r * 0.74, r * 0.08) : null), [setting, key, r]);
-  useEffect(() => () => [bezel, rail].forEach((g) => g?.dispose()), [bezel, rail]);
+  // basket: two rails joining the claws, one under the girdle and one lower down
+  const rails = useMemo(
+    () => (setting === "basket" ? [shapeRing(key, r * 0.86, r * 0.74, r * 0.08), shapeRing(key, r * 0.5, r * 0.4, r * 0.07)] : []),
+    [setting, key, r],
+  );
+  useEffect(() => () => [bezel, ...rails].forEach((g) => g?.dispose()), [bezel, rails]);
   const spots = useMemo(() => prongSpots(key, prongs), [key, prongs]);
+  // curved claws: from under the stone, up its side and over the girdle, ending in a rounded tip
+  const claws = useMemo(
+    () =>
+      spots.map((p) => {
+        const P = (s: number, y: number) => new THREE.Vector3(p.x * r * s, y, -p.y * r * s);
+        const tip = P(0.9, r * 0.24);
+        const curve = new THREE.CatmullRomCurve3([P(0.28, -r * 0.86), P(0.62, -r * 0.55), P(1.0, -r * 0.08), P(1.04, r * 0.1), tip]);
+        return { geometry: new THREE.TubeGeometry(curve, 24, r * 0.075, 8, false), tip };
+      }),
+    [spots, r],
+  );
+  useEffect(() => () => claws.forEach((c) => c.geometry.dispose()), [claws]);
   const len = halfLength(cut);
   const metal = <MetalMaterial finish={finish} />;
 
@@ -249,20 +270,43 @@ export function Head({
     // pearls sit on a small cup with a peg
     return (
       <group>
-        <Stone gem={gem} cut={cut} r={r} />
-        <mesh position={[0, -r * 0.85, 0]}>
-          <sphereGeometry args={[r * 0.4, 20, 12, 0, TAU, Math.PI / 2, Math.PI / 2]} />
-          {metal}
-        </mesh>
+        <Part id={stonePart}>
+          <Stone gem={gem} cut={cut} r={r} />
+        </Part>
+        <Part id="setting">
+          <mesh position={[0, -r * 0.85, 0]}>
+            <sphereGeometry args={[r * 0.4, 20, 12, 0, TAU, Math.PI / 2, Math.PI / 2]} />
+            {metal}
+          </mesh>
+        </Part>
       </group>
     );
   }
 
+  const clawMeshes =
+    setting === "bezel" || setting === "channel" || setting === "tension" ? null : (
+      <Part id="prongs">
+        {claws.map((c, i) => (
+          <group key={i}>
+            <mesh geometry={c.geometry} name="metal">
+              {metal}
+            </mesh>
+            <mesh position={c.tip}>
+              <sphereGeometry args={[r * 0.088, 12, 10]} />
+              {metal}
+            </mesh>
+          </group>
+        ))}
+      </Part>
+    );
+
   return (
     <group>
-      <Stone gem={gem} cut={cut} r={r} />
+      <Part id={stonePart}>
+        <Stone gem={gem} cut={cut} r={r} />
+      </Part>
       {setting === "bezel" && bezel ? (
-        <>
+        <Part id="setting">
           <mesh geometry={bezel} position={[0, -r * 0.2, 0]} name="metal">
             {metal}
           </mesh>
@@ -270,43 +314,34 @@ export function Head({
             <cylinderGeometry args={[r * 0.98, r * 0.5, r * 0.55, 24, 1]} />
             {metal}
           </mesh>
-        </>
+        </Part>
       ) : setting === "channel" ? (
-        [-1, 1].map((side) => (
-          <mesh key={side} position={[0, -r * 0.12, side * r * 1.05]} name="metal">
-            <boxGeometry args={[r * 2 * len + r * 0.3, r * 0.55, r * 0.16]} />
-            {metal}
-          </mesh>
-        ))
-      ) : setting === "tension" ? null : (
-        <>
-          {/* cup under the stone */}
-          <mesh position={[0, -r * 0.62, 0]} scale={[len, 1, 1]}>
-            <cylinderGeometry args={[r * 0.62, r * 0.32, r * 0.5, 20, 1]} />
-            {metal}
-          </mesh>
-          {spots.map((p, i) => {
-            const x = p.x * r * 0.97;
-            const z = -p.y * r * 0.97;
-            const tilt = new THREE.Vector3(x, 0, z).normalize();
-            return (
-              <group key={i}>
-                <mesh position={[x * 0.85, -r * 0.3, z * 0.85]} rotation={[tilt.z * 0.22, 0, -tilt.x * 0.22]}>
-                  <cylinderGeometry args={[r * 0.08, r * 0.1, r * 1.05, 8]} />
-                  {metal}
-                </mesh>
-                <mesh position={[x, r * 0.2, z]}>
-                  <sphereGeometry args={[r * 0.1, 10, 8]} />
-                  {metal}
-                </mesh>
-              </group>
-            );
-          })}
-          {rail && (
-            <mesh geometry={rail} position={[0, -r * 0.5, 0]}>
+        <Part id="setting">
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[0, -r * 0.12, side * r * 1.05]} name="metal">
+              <boxGeometry args={[r * 2 * len + r * 0.3, r * 0.55, r * 0.16]} />
               {metal}
             </mesh>
-          )}
+          ))}
+        </Part>
+      ) : setting === "tension" ? null : (
+        <>
+          <Part id="setting">
+            {setting === "basket" ? (
+              rails.map((g, i) => (
+                <mesh key={i} geometry={g} position={[0, i === 0 ? -r * 0.22 : -r * 0.62, 0]} name="metal">
+                  {metal}
+                </mesh>
+              ))
+            ) : (
+              // cup under the stone
+              <mesh position={[0, -r * 0.62, 0]} scale={[len, 1, 1]}>
+                <cylinderGeometry args={[r * 0.62, r * 0.32, r * 0.5, 24, 1]} />
+                {metal}
+              </mesh>
+            )}
+          </Part>
+          {clawMeshes}
         </>
       )}
     </group>
@@ -321,50 +356,99 @@ export interface Spot {
   normal: THREE.Vector3;
 }
 
-function useInstanceMatrices(ref: React.RefObject<THREE.InstancedMesh | null>, spots: Spot[]) {
-  useLayoutEffect(() => {
+const NO_MOVE = new THREE.Vector3(0, 0, 0);
+
+/**
+ * Places each instance at its spot. When the ring is separated (exploded view), every instance
+ * moves out along its own normal, so stones around the band lift straight off it.
+ */
+function useInstanceMatrices(ref: React.RefObject<THREE.InstancedMesh | null>, spots: Spot[], part?: PartId) {
+  const store = useContext(StudioContext);
+  const active = useContext(PartsScope) && Boolean(store) && Boolean(part);
+  const drawn = useRef(-1);
+  const place = (offset: number) => {
     const mesh = ref.current;
     if (!mesh) return;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
+    const at = new THREE.Vector3();
+    const one = new THREE.Vector3(1, 1, 1);
     spots.forEach((s, i) => {
-      q.setFromUnitVectors(up, s.normal.clone().normalize());
-      m.compose(s.position, q, new THREE.Vector3(1, 1, 1));
+      const n = s.normal.clone().normalize();
+      q.setFromUnitVectors(up, n);
+      m.compose(at.copy(s.position).addScaledVector(n, offset), q, one);
       mesh.setMatrixAt(i, m);
     });
     mesh.count = spots.length;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingBox();
     mesh.computeBoundingSphere();
-  }, [ref, spots]);
+    drawn.current = offset;
+  };
+  useLayoutEffect(() => {
+    place(active && store && part ? PART_OFFSET[part] * store.shown.value : 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `place` only reads the values listed
+  }, [ref, spots, active]);
+  useFrame(() => {
+    if (!active || !store || !part) return;
+    const offset = PART_OFFSET[part] * store.shown.value;
+    if (Math.abs(offset - drawn.current) > 1e-4) place(offset);
+  });
 }
 
 /** Small round accent stones (halos, pavé, clusters, eternity bands, tennis lines). */
-export function Accents({ spots, r, gem = ACCENT_GEM, cutKey = "round" }: { spots: Spot[]; r: number; gem?: GemstoneOption; cutKey?: string }) {
+export function Accents({
+  spots,
+  r,
+  gem = ACCENT_GEM,
+  cutKey = "round",
+  part,
+}: {
+  spots: Spot[];
+  r: number;
+  gem?: GemstoneOption;
+  cutKey?: string;
+  /** part-guide part these stones belong to (rings only) */
+  part?: PartId;
+}) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const geometry = useMemo(() => (gem.surface === "pearl" ? new THREE.SphereGeometry(r * 0.95, 20, 14) : stoneGeometry(cutKey, r)), [r, cutKey, gem.surface]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  useInstanceMatrices(ref, spots);
+  useInstanceMatrices(ref, spots, part);
   if (!spots.length) return null;
-  return (
+  const mesh = (
     <instancedMesh key={spots.length} ref={ref} args={[geometry, undefined, spots.length]} name="stone">
       <GemMaterial gem={gem} />
     </instancedMesh>
   );
+  return part ? (
+    <Part id={part} dir={NO_MOVE}>
+      {mesh}
+    </Part>
+  ) : (
+    mesh
+  );
 }
 
 /** Small metal beads (shared prongs, millgrain, station beads). */
-export function Beads({ spots, r, finish }: { spots: Spot[]; r: number; finish: FinishOption }) {
+export function Beads({ spots, r, finish, part }: { spots: Spot[]; r: number; finish: FinishOption; part?: PartId }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const geometry = useMemo(() => new THREE.SphereGeometry(r, 10, 8), [r]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  useInstanceMatrices(ref, spots);
+  useInstanceMatrices(ref, spots, part);
   if (!spots.length) return null;
-  return (
+  const mesh = (
     <instancedMesh key={spots.length} ref={ref} args={[geometry, undefined, spots.length]} name="metal">
       <MetalMaterial finish={finish} />
     </instancedMesh>
+  );
+  return part ? (
+    <Part id={part} dir={NO_MOVE}>
+      {mesh}
+    </Part>
+  ) : (
+    mesh
   );
 }
 

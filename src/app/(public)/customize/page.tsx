@@ -12,6 +12,9 @@ import { EstimateSummary } from "@/components/customization/EstimateBar";
 import { PageIntro, StoreContainer } from "@/components/shared/PageIntro";
 import { LazyJewelryViewer, type CaptureFn } from "@/components/customization/LazyViewer";
 import { OptionsPanel } from "@/components/customization/OptionsPanel";
+import { PartCard } from "@/components/customization/PartCard";
+import { createStudioStore, useStudio } from "@/components/customization/studioStore";
+import { partContext, partInfo } from "@/lib/customization/parts";
 import { SubmitDesignDialog } from "@/components/customization/SubmitDesignDialog";
 import { ErrorState, LoadingState } from "@/components/shared/States";
 import { DateText } from "@/components/shared/Text";
@@ -97,6 +100,10 @@ function Customizer({
   const [snapshot, setSnapshot] = useState<string | null>(null);
   const [requestKey, setRequestKey] = useState(newRequestId);
   const captureRef = useRef<CaptureFn | null>(null);
+  // Exploded view and part guide (D-31)
+  const [studio] = useState(createStudioStore);
+  const { selected } = useStudio(studio);
+  const highlight = selected ? partInfo(selected, partContext(config, options)).line : undefined;
 
   const revising = Boolean(request);
   const canRevise = request?.status === "revision_requested";
@@ -117,7 +124,7 @@ function Customizer({
     setNotice(r.notices[0] ?? null);
   };
 
-  const startSubmit = () => {
+  const startSubmit = async () => {
     if (!est) return;
     if (!user) {
       setPendingDesign({ ...config, fromProductId });
@@ -131,6 +138,12 @@ function Customizer({
     if (!user.emailVerified) {
       toast.error("Please verify your email address before submitting your design.");
       return;
+    }
+    // The owner gets a picture of the whole, assembled piece: put separated parts back first.
+    const s = studio.get();
+    if (s.explode > 0 || s.selected) {
+      studio.set({ explode: 0, animate: false, selected: null });
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     }
     setSnapshot(captureRef.current?.() ?? null);
     setRequestKey(newRequestId());
@@ -219,9 +232,13 @@ function Customizer({
             options={options}
             captureRef={captureRef}
             controlsPlacement="below"
-            className="aspect-square w-full lg:aspect-auto lg:h-[min(670px,calc(100vh-15rem))]"
+            className="aspect-square w-full lg:aspect-auto lg:h-[min(620px,calc(100vh-22rem))]"
             label={`3D preview: ${labels.finish} ${labels.material} ${labels.productType.toLowerCase()}, ${labels.gemstone}, size ${labels.size}`}
+            studio={studio}
+            overlay={<PartCard store={studio} config={config} options={options} labels={labels} estimate={est} />}
           />
+          {/* phones and tablets: the part card sits under the controls instead of over the piece */}
+          <PartCard store={studio} config={config} options={options} labels={labels} estimate={est} className="mt-4 lg:hidden" />
         </div>
 
         <div className="min-w-0">
@@ -232,7 +249,12 @@ function Customizer({
           )}
           <OptionsPanel config={config} options={options} onChange={change} disabledTypes={revising} />
           <div className="mt-10">
-            <EstimateSummary estimate={est} error={estError} stones={est && est.breakdown.stones > 0 ? config.stoneQuantity : undefined} />
+            <EstimateSummary
+              estimate={est}
+              error={estError}
+              stones={est && est.breakdown.stones > 0 ? config.stoneQuantity : undefined}
+              highlight={highlight}
+            />
           </div>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button size="lg" className="rounded-none px-6" onClick={startSubmit} disabled={!est || (revising && !canRevise)}>

@@ -5,7 +5,7 @@
 // <Canvas> and inside each product card's <View> (one shared canvas for the whole shop grid).
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useThree } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { Center, ContactShadows, Environment, Lightformer, OrbitControls, PerspectiveCamera, useGLTF } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import * as THREE from "three";
@@ -15,7 +15,8 @@ import { AnkletModel, BraceletModel } from "./bracelets";
 import { PendantModel } from "./pendants";
 import { EarringsModel } from "./earrings";
 import { RingModel, ToeRingModel } from "./rings";
-import { TextureContext } from "./stones";
+import { FireContext, TextureContext } from "./stones";
+import { ExplodeDriver, LabelProjector, PartGlow, StudioContext, partBox, type StudioStore } from "./studio";
 import { chosenOption } from "@/lib/pricing/design";
 import { NecklaceModel } from "./necklaces";
 
@@ -133,6 +134,100 @@ function AutoFit({
   return null;
 }
 
+/** Camera distance at which a sphere fits the view (same rule as AutoFit). */
+function fitDistance(camera: THREE.PerspectiveCamera, size: { width: number; height: number }, radius: number) {
+  const vFov = THREE.MathUtils.degToRad(camera.fov);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (size.width / size.height));
+  return (radius * 1.4) / Math.sin(Math.min(vFov, hFov) / 2);
+}
+
+/**
+ * Exploded view and part guide camera (D-31): keeps the separated piece in frame without undoing the
+ * user's angle, and glides to a selected part (back to the whole piece when it is cleared).
+ */
+type CameraGoal = { current: { target: THREE.Vector3; distance: number } | null };
+type SceneState = { camera: THREE.Camera; size: { width: number; height: number }; controls: unknown };
+
+/** Moves the camera a fraction `k` of the way to the goal, keeping the user's viewing angle. */
+function glide(s: SceneState, goal: CameraGoal, k: number) {
+  const controls = s.controls as OrbitControlsImpl | null;
+  const g = goal.current;
+  if (!g || !controls) return;
+  const dir = new THREE.Vector3().subVectors(s.camera.position, controls.target).normalize();
+  const dist = THREE.MathUtils.lerp(s.camera.position.distanceTo(controls.target), g.distance, k);
+  controls.target.lerp(g.target, k);
+  s.camera.position.copy(controls.target).addScaledVector(dir, dist);
+  controls.update();
+  if (k >= 1 || (controls.target.distanceTo(g.target) < 1e-3 && Math.abs(dist - g.distance) < 1e-3)) goal.current = null;
+}
+
+/** Sets the goal: the selected part, or the whole (possibly separated) piece. */
+function aimAt(s: SceneState, piece: THREE.Object3D | null, store: StudioStore, goal: CameraGoal, instant: boolean) {
+  const { camera, size } = s;
+  if (!piece || !(camera instanceof THREE.PerspectiveCamera) || !size.width) return;
+  const sphere = new THREE.Box3().setFromObject(piece).getBoundingSphere(new THREE.Sphere());
+  const whole = fitDistance(camera, size, sphere.radius);
+  const sel = store.get().selected;
+  let target = sphere.center;
+  let distance = whole;
+  if (sel) {
+    const pb = partBox(store, sel, new THREE.Box3());
+    if (!pb.isEmpty()) {
+      const ps = pb.getBoundingSphere(new THREE.Sphere());
+      target = ps.center;
+      distance = THREE.MathUtils.clamp(fitDistance(camera, size, ps.radius) * 2.4, whole * 0.6, whole);
+    }
+  }
+  goal.current = { target, distance };
+  if (instant) glide(s, goal, 1);
+}
+
+function StudioCamera({ store, piece, reduced }: { store: StudioStore; piece: React.RefObject<THREE.Object3D | null>; reduced: boolean }) {
+  const get = useThree((s) => s.get);
+  const goal = useRef<{ target: THREE.Vector3; distance: number } | null>(null);
+
+  useEffect(() => {
+    let last = store.get().selected;
+    return store.subscribe(() => {
+      const sel = store.get().selected;
+      if (sel !== last) {
+        last = sel;
+        aimAt(get(), piece.current, store, goal, reduced);
+      }
+    });
+  }, [store, get, piece, reduced]);
+
+  // the user grabbing the view cancels a glide
+  useEffect(() => {
+    const controls = get().controls as OrbitControlsImpl | null;
+    if (!controls) return;
+    const stop = () => {
+      goal.current = null;
+    };
+    controls.addEventListener("start", stop);
+    return () => controls.removeEventListener("start", stop);
+  });
+
+  // From `lg` up the part card covers the right of the view: shift the picture left so the selected
+  // part stays in the open area (the card is 288 px wide, 12 px from the edge).
+  const shift = useRef(0);
+  useFrame((s, dt) => {
+    if (goal.current) glide(s, goal, 1 - Math.pow(0.002, Math.min(dt, 0.05)));
+    const cam = s.camera;
+    if (!(cam instanceof THREE.PerspectiveCamera)) return;
+    const wide = typeof window !== "undefined" && window.innerWidth >= 1024;
+    const want = wide && store.get().selected ? Math.min(150, s.size.width * 0.22) : 0;
+    const next = reduced ? want : THREE.MathUtils.lerp(shift.current, want, 1 - Math.pow(0.002, Math.min(dt, 0.05)));
+    const current = want === 0 ? !cam.view?.enabled : cam.view?.fullWidth === s.size.width && cam.view.fullHeight === s.size.height;
+    if (Math.abs(next - shift.current) < 0.05 && Math.abs(next - want) < 0.05 && current) return;
+    shift.current = Math.abs(next - want) < 0.05 ? want : next;
+    if (shift.current === 0) cam.clearViewOffset();
+    else cam.setViewOffset(s.size.width, s.size.height, shift.current, 0, s.size.width, s.size.height);
+  });
+
+  return <ExplodeDriver store={store} reduced={reduced} onChange={() => aimAt(get(), piece.current, store, goal, true)} />;
+}
+
 /** Optional .glb model (Phase 2/3): meshes named "metal" and "stone*" receive the selected materials. */
 function GlbModel({ url, ...p }: ModelProps & { url: string }) {
   const { scene } = useGLTF(url);
@@ -165,6 +260,13 @@ export interface JewelrySceneProps {
   onInteract?: () => void;
   fitRef?: React.RefObject<(() => void) | null>;
   background?: string;
+  /** exploded view and part guide (customizer only) */
+  studio?: StudioStore;
+  /** draw fire (dispersion) in clear stones */
+  fire?: boolean;
+  reducedMotion?: boolean;
+  /** false: the page scrolls on touch instead of the view turning (until the user taps Rotate) */
+  controlsEnabled?: boolean;
 }
 
 export function JewelryScene({
@@ -176,61 +278,80 @@ export function JewelryScene({
   onInteract,
   fitRef,
   background = "#f5f5f5",
+  studio,
+  fire = false,
+  reducedMotion = false,
+  controlsEnabled = true,
 }: JewelrySceneProps) {
   const resolved = useResolved(config, options);
   const [shadowY, setShadowY] = useState(-1.2);
   const fitKey = `${config.productType}|${config.sizeId}|${config.gemstoneId === "gem-none" ? 0 : config.stoneQuantity}|${config.nameText ?? ""}|${config.fontId ?? ""}|${config.chainStyleId ?? ""}|${config.claspId ?? ""}|${JSON.stringify(config.choices ?? {})}|${config.styleText ?? ""}|${config.engravingText?.trim() ? 1 : 0}`;
   const Model = MODELS[config.productType];
   const piece = useRef<THREE.Group>(null);
+  const gl = useThree((s) => s.gl);
+  // Touch: when the view is locked, one finger scrolls the page (DESIGN.md: the viewer never traps scrolling).
+  useEffect(() => {
+    gl.domElement.style.setProperty("touch-action", controlsEnabled ? "none" : "pan-y");
+  });
 
   return (
-    <>
-      <PerspectiveCamera key={config.productType} makeDefault position={CAMERA[config.productType]} fov={35} />
-      <color attach="background" args={[background]} />
-      <ambientLight intensity={0.25} />
-      <directionalLight position={[3, 5, 4]} intensity={1.2} />
-      <Suspense fallback={null}>
-        <group ref={piece}>
-          <TextureContext.Provider value={resolved.design.texture}>
-            <Center onCentered={({ height }) => setShadowY(-height / 2 - 0.02)}>
-              {resolved.modelUrl ? <GlbModel url={resolved.modelUrl} {...resolved} /> : <Model {...resolved} />}
-            </Center>
-          </TextureContext.Provider>
-        </group>
-      </Suspense>
-      {/* An engraved ring is seen from above, looking into the band where the text is (FR-05 shows every choice). */}
-      <AutoFit
-        target={piece}
-        fitRef={fitRef}
-        shapeKey={fitKey}
-        elevation={(config.productType === "ring" || config.productType === "toe_ring") && config.engravingText?.trim() ? 0.95 : 0.18}
-      />
-      <ContactShadows key={shadowY} position={[0, shadowY, 0]} opacity={0.32} scale={8} blur={2.4} far={4} resolution={256} frames={1} />
-      {/* Studio reflections: a darker room with bright light strips gives metal and stones contrast. */}
-      <Environment resolution={128} frames={1}>
-        <color attach="background" args={["#262626"]} />
-        <Lightformer form="rect" intensity={7} position={[0, 5, 1]} scale={[8, 1.5, 1]} rotation={[Math.PI / 2, 0, 0]} color="#ffffff" />
-        <Lightformer form="rect" intensity={5} position={[-5, 1.5, 1]} scale={[1.2, 6, 1]} rotation={[0, Math.PI / 2, 0]} />
-        <Lightformer form="rect" intensity={5} position={[5, 1.5, 1]} scale={[1.2, 6, 1]} rotation={[0, -Math.PI / 2, 0]} />
-        <Lightformer form="rect" intensity={3} position={[0, 1, 6]} scale={[6, 1, 1]} color="#ffffff" />
-        {/* soft low front light so flat chains (herringbone, omega) and plates don't turn dark */}
-        <Lightformer form="rect" intensity={2.2} position={[0, -1.5, 6]} scale={[8, 2, 1]} color="#ffffff" />
-        <Lightformer form="ring" intensity={2.5} position={[0, 2, -6]} scale={4} color="#f5f5f5" />
-        <Lightformer form="rect" intensity={1.2} position={[0, -4, 0]} scale={[10, 10, 1]} rotation={[-Math.PI / 2, 0, 0]} color="#f5f5f5" />
-      </Environment>
-      <OrbitControls
-        enablePan={false}
-        enableRotate={enableRotate}
-        enableZoom={enableZoom}
-        minDistance={1.5}
-        maxDistance={12}
-        minPolarAngle={Math.PI * 0.15}
-        maxPolarAngle={Math.PI * 0.75}
-        autoRotate={autoRotate}
-        autoRotateSpeed={1.2}
-        onStart={onInteract}
-        makeDefault
-      />
-    </>
+    <StudioContext.Provider value={studio ?? null}>
+      <FireContext.Provider value={fire}>
+        <PerspectiveCamera key={config.productType} makeDefault position={CAMERA[config.productType]} fov={35} />
+        <color attach="background" args={[background]} />
+        <ambientLight intensity={0.25} />
+        <directionalLight position={[3, 5, 4]} intensity={1.2} />
+        <Suspense fallback={null}>
+          <group ref={piece}>
+            <TextureContext.Provider value={resolved.design.texture}>
+              <Center onCentered={({ height }) => setShadowY(-height / 2 - 0.02)}>
+                {resolved.modelUrl ? <GlbModel url={resolved.modelUrl} {...resolved} /> : <Model {...resolved} />}
+              </Center>
+            </TextureContext.Provider>
+          </group>
+        </Suspense>
+        {studio && (
+          <>
+            <StudioCamera store={studio} piece={piece} reduced={reducedMotion} />
+            <PartGlow store={studio} reduced={reducedMotion} />
+            <LabelProjector store={studio} />
+          </>
+        )}
+        {/* An engraved ring is seen from above, looking into the band where the text is (FR-05 shows every choice). */}
+        <AutoFit
+          target={piece}
+          fitRef={fitRef}
+          shapeKey={fitKey}
+          elevation={(config.productType === "ring" || config.productType === "toe_ring") && config.engravingText?.trim() ? 0.95 : 0.18}
+        />
+        <ContactShadows key={shadowY} position={[0, shadowY, 0]} opacity={0.32} scale={8} blur={2.4} far={4} resolution={256} frames={1} />
+        {/* Studio reflections: a darker room with bright light strips gives metal and stones contrast. */}
+        <Environment resolution={128} frames={1}>
+          <color attach="background" args={["#262626"]} />
+          <Lightformer form="rect" intensity={7} position={[0, 5, 1]} scale={[8, 1.5, 1]} rotation={[Math.PI / 2, 0, 0]} color="#ffffff" />
+          <Lightformer form="rect" intensity={5} position={[-5, 1.5, 1]} scale={[1.2, 6, 1]} rotation={[0, Math.PI / 2, 0]} />
+          <Lightformer form="rect" intensity={5} position={[5, 1.5, 1]} scale={[1.2, 6, 1]} rotation={[0, -Math.PI / 2, 0]} />
+          <Lightformer form="rect" intensity={3} position={[0, 1, 6]} scale={[6, 1, 1]} color="#ffffff" />
+          {/* soft low front light so flat chains (herringbone, omega) and plates don't turn dark */}
+          <Lightformer form="rect" intensity={2.2} position={[0, -1.5, 6]} scale={[8, 2, 1]} color="#ffffff" />
+          <Lightformer form="ring" intensity={2.5} position={[0, 2, -6]} scale={4} color="#f5f5f5" />
+          <Lightformer form="rect" intensity={1.2} position={[0, -4, 0]} scale={[10, 10, 1]} rotation={[-Math.PI / 2, 0, 0]} color="#f5f5f5" />
+        </Environment>
+        <OrbitControls
+          enabled={controlsEnabled}
+          enablePan={false}
+          enableRotate={enableRotate}
+          enableZoom={enableZoom}
+          minDistance={1.5}
+          maxDistance={12}
+          minPolarAngle={Math.PI * 0.15}
+          maxPolarAngle={Math.PI * 0.75}
+          autoRotate={autoRotate}
+          autoRotateSpeed={1.2}
+          onStart={onInteract}
+          makeDefault
+        />
+      </FireContext.Provider>
+    </StudioContext.Provider>
   );
 }

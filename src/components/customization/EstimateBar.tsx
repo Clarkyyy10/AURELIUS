@@ -85,14 +85,32 @@ export function EstimateBar({
 }
 
 /** FR-06 — the itemized estimate shown inline under the options (storefront customizer). */
-export function EstimateSummary({ estimate, error, stones }: { estimate: Estimate | null; error?: string | null; stones?: number }) {
+export function EstimateSummary({
+  estimate,
+  error,
+  stones,
+  highlight,
+}: {
+  estimate: Estimate | null;
+  error?: string | null;
+  stones?: number;
+  /** the line the selected 3D part is counted in (part guide, D-31) */
+  highlight?: "metal" | "stones" | "design";
+}) {
   const b = estimate?.breakdown;
-  const line = (label: string, value: number) => (
-    <div className="flex justify-between gap-4 py-1.5">
-      <dt className="text-grey-700">{label}</dt>
-      <dd className="tabular">{formatPesoExact(value)}</dd>
-    </div>
-  );
+  const line = (label: string, value: number, key?: "metal" | "stones" | "design") => {
+    const on = Boolean(key) && key === highlight;
+    return (
+      // Marked by a black bar, bold text and a word, not by colour alone (DESIGN.md §11).
+      <div className={cn("flex justify-between gap-4 py-1.5", on && "-ml-3 border-l-4 border-black pl-2 font-semibold")}>
+        <dt className={on ? "text-black" : "text-grey-700"}>
+          {label}
+          {on && <span className="ml-2 text-xs font-medium text-grey-700">selected part</span>}
+        </dt>
+        <dd className="tabular">{formatPesoExact(value)}</dd>
+      </div>
+    );
+  };
   return (
     <section aria-labelledby="estimate-title" className="border-t border-black pt-8">
       <h2 id="estimate-title" className="mb-4 font-sans text-xl font-semibold">
@@ -101,11 +119,11 @@ export function EstimateSummary({ estimate, error, stones }: { estimate: Estimat
       <div aria-live="polite" aria-atomic="true">
         {estimate && b ? (
           <dl className="text-[17px]">
-            {line(`Metal, ${formatWeight(estimate.weightG)}`, b.metal)}
-            {b.stones > 0 && line(stones ? `Stones, ${stones}` : "Stones", b.stones)}
+            {line(`Metal, ${formatWeight(estimate.weightG)}`, b.metal, "metal")}
+            {b.stones > 0 && line(stones ? `Stones, ${stones}` : "Stones", b.stones, "stones")}
             {line("Labor", b.labor)}
             {b.finish > 0 && line("Finishing", b.finish)}
-            {(b.design ?? 0) > 0 && line("Design options", b.design ?? 0)}
+            {(b.design ?? 0) > 0 && line("Design options", b.design ?? 0, "design")}
             {b.clasp > 0 && line("Clasp", b.clasp)}
             <div className="mt-2 flex items-baseline justify-between gap-4 border-t border-black pt-3">
               <dt className="font-semibold">Estimated total</dt>

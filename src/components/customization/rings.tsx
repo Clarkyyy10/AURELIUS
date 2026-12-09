@@ -24,6 +24,7 @@ import {
   sweepBand,
   type Spot,
 } from "./parts";
+import { Part, PartsScope } from "./studio";
 
 interface HeadSpec {
   /** angle around the band (0 = top) */
@@ -242,113 +243,122 @@ function RingBody({ finish, gem, cut, stones, sizeFactor, design, textFontFile, 
 
   return (
     // With an engraving the ring stands upright and the camera looks down into it (JewelryScene), so the text shows.
-    <group name={toe ? "toe_ring" : "ring"} rotation={engraving ? [0.15, 0.35, 0] : [0.4, 0.6, 0]}>
-      {openGap ? (
-        <group rotation={[0, 0, Math.PI]}>
-          <Band R={R} T={T} W={W} profile={design?.profile} gap={openGap} finish={finish} />
-        </group>
-      ) : (
-        <Band R={R} T={T} W={W} profile={design?.profile} shank={toe ? undefined : design?.shank} gap={gap} finish={finish} />
-      )}
+    // Every piece is tagged as a part of the ring for the exploded view and part guide (D-31).
+    <PartsScope.Provider value>
+      <group name={toe ? "toe_ring" : "ring"} rotation={engraving ? [0.15, 0.35, 0] : [0.4, 0.6, 0]}>
+        <Part id="band">
+          {openGap ? (
+            <group rotation={[0, 0, Math.PI]}>
+              <Band R={R} T={T} W={W} profile={design?.profile} gap={openGap} finish={finish} />
+            </group>
+          ) : (
+            <Band R={R} T={T} W={W} profile={design?.profile} shank={toe ? undefined : design?.shank} gap={gap} finish={finish} />
+          )}
 
-      {/* the customer's engraving, inside the band (opposite an open toe ring's gap) */}
-      {engraving && (
-        <Suspense fallback={null}>
-          <CurvedEngraving text={engraving} radius={R} size={Math.min(W * 0.45, 0.13)} finish={finish} centerAngle={openGap ? 0 : Math.PI} />
-        </Suspense>
-      )}
+          {/* the customer's engraving, inside the band (opposite an open toe ring's gap) */}
+          {engraving && (
+            <Suspense fallback={null}>
+              <CurvedEngraving text={engraving} radius={R} size={Math.min(W * 0.45, 0.13)} finish={finish} centerAngle={openGap ? 0 : Math.PI} />
+            </Suspense>
+          )}
 
-      {/* channel-set eternity: rails on both edges of the band */}
-      {style === "eternity" &&
-        setting === "channel" &&
-        [-1, 1].map((side) => (
-          <mesh key={side} position={[0, 0, side * W * 0.47]} name="metal">
-            <torusGeometry args={[top - 0.005, 0.03, 8, 160]} />
-            {metal}
-          </mesh>
-        ))}
-      {style === "eternity" &&
-        setting === "bezel" &&
-        gem &&
-        extras.accents[0]?.spots.map((s, i) => (
-          <mesh
-            key={i}
-            position={s.position.clone().addScaledVector(s.normal, -0.02)}
-            quaternion={new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), s.normal)}
-          >
-            <torusGeometry args={[extras.accents[0].r * 1.05, 0.018, 6, 20]} />
-            {metal}
-          </mesh>
-        ))}
+          {/* open toe ring: small balls finish the two ends */}
+          {style === "open" &&
+            [-1, 1].map((side) => (
+              <mesh key={side} position={radial(Math.PI + side * openGap, R + T / 2)}>
+                <sphereGeometry args={[T * 0.75, 16, 12]} />
+                {metal}
+              </mesh>
+            ))}
 
-      {/* signet: a flat oval top, with raised initials and an optional small stone */}
-      {style === "signet" && (
-        <group position={[0, top - 0.02, 0]}>
-          <mesh scale={[1, 1, 0.82]} name="metal">
-            <cylinderGeometry args={[0.46, 0.36, 0.18, 48]} />
-            {metal}
-          </mesh>
-          {design?.text?.trim() && (
-            <group position={[0, 0.09, gem ? 0.08 : 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <Suspense fallback={null}>
-                <RaisedText text={design.text.trim()} size={0.22} depth={0.03} fontFile={textFontFile} finish={finish} maxWidth={0.66} />
-              </Suspense>
+          {/* signet: a flat oval top, with raised initials */}
+          {style === "signet" && (
+            <group position={[0, top - 0.02, 0]}>
+              <mesh scale={[1, 1, 0.82]} name="metal">
+                <cylinderGeometry args={[0.46, 0.36, 0.18, 48]} />
+                {metal}
+              </mesh>
+              {design?.text?.trim() && (
+                <group position={[0, 0.09, gem ? 0.08 : 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                  <Suspense fallback={null}>
+                    <RaisedText text={design.text.trim()} size={0.22} depth={0.03} fontFile={textFontFile} finish={finish} maxWidth={0.66} />
+                  </Suspense>
+                </group>
+              )}
             </group>
           )}
-          {gem && (
-            <group position={[0, 0.09 + 0.05, design?.text?.trim() ? -0.22 : 0]}>
-              <Head setting="bezel" r={0.07} gem={gem} cut={cut} finish={finish} />
-            </group>
+        </Part>
+
+        {/* signet's optional small stone, in a bezel on the flat top */}
+        {style === "signet" && gem && (
+          <group position={[0, top - 0.02 + 0.09 + 0.05, design?.text?.trim() ? -0.22 : 0]}>
+            <Head setting="bezel" r={0.07} gem={gem} cut={cut} finish={finish} />
+          </group>
+        )}
+
+        <Part id="setting">
+          {/* channel-set eternity: rails on both edges of the band */}
+          {style === "eternity" &&
+            setting === "channel" &&
+            [-1, 1].map((side) => (
+              <mesh key={side} position={[0, 0, side * W * 0.47]} name="metal">
+                <torusGeometry args={[top - 0.005, 0.03, 8, 160]} />
+                {metal}
+              </mesh>
+            ))}
+          {style === "eternity" &&
+            setting === "bezel" &&
+            gem &&
+            extras.accents[0]?.spots.map((s, i) => (
+              <mesh
+                key={i}
+                position={s.position.clone().addScaledVector(s.normal, -0.02)}
+                quaternion={new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), s.normal)}
+              >
+                <torusGeometry args={[extras.accents[0].r * 1.05, 0.018, 6, 20]} />
+                {metal}
+              </mesh>
+            ))}
+
+          {/* cocktail: a domed mount; halo and cluster: a metal plate under the accent stones */}
+          {gem && main && (style === "cocktail" || style === "halo" || style === "cluster") && (
+            <mesh
+              position={[0, style === "cluster" ? top - 0.01 : top + liftFor(setting, main.r) - main.r * (style === "cocktail" ? 0.6 : 0.3), 0]}
+              scale={[style === "halo" ? halfLength(cut) : 1, style === "cocktail" ? 0.55 : 0.18, 1]}
+            >
+              <sphereGeometry args={[style === "cocktail" ? main.r * 1.35 : style === "halo" ? main.r * 1.5 : 0.4, 32, 16, 0, TAU, 0, Math.PI / 2]} />
+              {metal}
+            </mesh>
           )}
-        </group>
-      )}
 
-      {/* cocktail: a domed mount; halo and cluster: a metal plate under the accent stones */}
-      {gem && main && (style === "cocktail" || style === "halo" || style === "cluster") && (
-        <mesh
-          position={[0, style === "cluster" ? top - 0.01 : top + liftFor(setting, main.r) - main.r * (style === "cocktail" ? 0.6 : 0.3), 0]}
-          scale={[style === "halo" ? halfLength(cut) : 1, style === "cocktail" ? 0.55 : 0.18, 1]}
-        >
-          <sphereGeometry args={[style === "cocktail" ? main.r * 1.35 : style === "halo" ? main.r * 1.5 : 0.4, 32, 16, 0, TAU, 0, Math.PI / 2]} />
-          {metal}
-        </mesh>
-      )}
+          {arches.map((g, i) => (
+            <mesh key={i} geometry={g} name="metal">
+              {metal}
+            </mesh>
+          ))}
+        </Part>
 
-      {gem &&
-        heads.map((h, i) => {
-          const s = headSetting();
-          const y = isTension ? R + T * 0.6 : top + liftFor(s, h.r);
-          return (
-            <group key={i} position={radial(h.theta, y, h.z ?? 0)} rotation={[0, 0, -h.theta]}>
-              <group rotation={[0, h.rotY ?? 0, 0]}>
-                <Head setting={s} r={h.r} gem={gem} cut={cut} finish={finish} />
+        {gem &&
+          heads.map((h, i) => {
+            const s = headSetting();
+            const y = isTension ? R + T * 0.6 : top + liftFor(s, h.r);
+            return (
+              <group key={i} position={radial(h.theta, y, h.z ?? 0)} rotation={[0, 0, -h.theta]}>
+                <group rotation={[0, h.rotY ?? 0, 0]}>
+                  <Head setting={s} r={h.r} gem={gem} cut={cut} finish={finish} stonePart={h.main || style === "toi_et_moi" ? "center" : "side"} />
+                </group>
               </group>
-            </group>
-          );
-        })}
+            );
+          })}
 
-      {arches.map((g, i) => (
-        <mesh key={i} geometry={g} name="metal">
-          {metal}
-        </mesh>
-      ))}
-
-      {/* open toe ring: small balls finish the two ends */}
-      {style === "open" &&
-        [-1, 1].map((side) => (
-          <mesh key={side} position={radial(Math.PI + side * openGap, R + T / 2)}>
-            <sphereGeometry args={[T * 0.75, 16, 12]} />
-            {metal}
-          </mesh>
+        {extras.accents.map((a, i) => (
+          <Accents key={i} spots={a.spots} r={a.r} gem={style === "eternity" ? (gem as GemstoneOption) : undefined} part="side" />
         ))}
-
-      {extras.accents.map((a, i) => (
-        <Accents key={i} spots={a.spots} r={a.r} gem={style === "eternity" ? (gem as GemstoneOption) : undefined} />
-      ))}
-      {extras.beads.map((b, i) => (
-        <Beads key={i} spots={b.spots} r={b.r} finish={finish} />
-      ))}
-    </group>
+        {extras.beads.map((b, i) => (
+          <Beads key={i} spots={b.spots} r={b.r} finish={finish} part="prongs" />
+        ))}
+      </group>
+    </PartsScope.Provider>
   );
 }
 
