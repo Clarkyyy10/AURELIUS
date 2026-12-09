@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { VerifyEmailBanner } from "@/components/layout/Guards";
 import { EstimateSummary } from "@/components/customization/EstimateBar";
 import { PageIntro, StoreContainer } from "@/components/shared/PageIntro";
-import { LazyJewelryViewer, type CaptureFn } from "@/components/customization/LazyViewer";
+import { LazyJewelryViewer, LazyThumbnailRenderer, type CaptureFn } from "@/components/customization/LazyViewer";
 import { OptionsPanel } from "@/components/customization/OptionsPanel";
 import { PartCard } from "@/components/customization/PartCard";
 import { createStudioStore, useStudio } from "@/components/customization/studioStore";
@@ -248,6 +248,8 @@ function Customizer({
             </p>
           )}
           <OptionsPanel config={config} options={options} onChange={change} disabledTypes={revising} />
+          {/* draws the pictures on the option tiles, one at a time, off screen (D-32) */}
+          <LazyThumbnailRenderer options={options} />
           <div className="mt-10">
             <EstimateSummary
               estimate={est}

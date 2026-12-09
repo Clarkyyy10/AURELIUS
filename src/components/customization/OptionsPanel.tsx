@@ -8,7 +8,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { ChainFamily, CustomizationOptions, DesignConfig, DesignOption, OptionGroup, ProductType } from "@/types";
-import { GROUP_LABEL, optionsFor, stoneRule, styleOf, styleTextProblem, usesChain } from "@/lib/pricing/design";
+import { GROUP_LABEL, applyChange, optionsFor, stoneRule, styleOf, styleTextProblem, usesChain } from "@/lib/pricing/design";
+import { normalizeConfig } from "@/lib/pricing/normalize";
+import { useThumbnail } from "./thumbnails";
 import { ZODIAC_SIGNS } from "@/lib/data/seed/designs";
 import { NAME_MAX, nameProblem } from "@/lib/pricing/name";
 
@@ -91,18 +93,40 @@ const MEASURE: Partial<Record<ProductType, string>> = {
   name_pendant: "The size is the height of the capital letters. Longer names make a wider pendant; the owner confirms the final size and price.",
 };
 
+/**
+ * The picture on an option tile (D-32): the design with this option, in the customer's metal and stone.
+ * A grey plate while it is being made; nothing when the device cannot draw 3D.
+ */
+function OptionPicture({ config }: { config: DesignConfig }) {
+  const { ref, url, enabled } = useThumbnail<HTMLSpanElement>(config);
+  if (!enabled) return null;
+  return (
+    <span ref={ref} className="block aspect-[4/3] w-full overflow-hidden bg-grey-100" aria-hidden>
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element -- a generated data URL, not a file next/image can optimize
+        <img src={url} alt="" className="size-full object-cover" />
+      ) : url === undefined ? (
+        <span className="block size-full motion-safe:animate-pulse" />
+      ) : null}
+    </span>
+  );
+}
+
 function Choice({
   selected,
   onClick,
   children,
   className,
   label,
+  picture = false,
 }: {
   selected: boolean;
   onClick: () => void;
   children: React.ReactNode;
   className?: string;
   label?: string;
+  /** the tile starts with a full-width picture; the check mark sits on the picture's corner */
+  picture?: boolean;
 }) {
   return (
     <button
@@ -117,17 +141,37 @@ function Choice({
         selected ? "border-black shadow-[inset_0_0_0_1px_#000]" : "border-grey-500",
         className,
         // Room for the check mark; applied after className so a caller padding (px-4) cannot remove it.
-        selected && "pr-7",
+        selected && !picture && "pr-7",
       )}
     >
       {children}
-      {selected && <Check className="absolute top-2 right-2 size-4" strokeWidth={2} aria-hidden />}
+      {selected &&
+        (picture ? (
+          <span className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center border border-black bg-white" aria-hidden>
+            <Check className="size-4" strokeWidth={2} />
+          </span>
+        ) : (
+          <Check className="absolute top-2 right-2 size-4" strokeWidth={2} aria-hidden />
+        ))}
     </button>
   );
 }
 
 /** Cards for one design-option group, grouped by family when there is more than one. */
-function GroupPicker({ group, list, value, onPick }: { group: OptionGroup; list: DesignOption[]; value?: string; onPick: (id: string) => void }) {
+function GroupPicker({
+  group,
+  list,
+  value,
+  onPick,
+  pictureFor,
+}: {
+  group: OptionGroup;
+  list: DesignOption[];
+  value?: string;
+  onPick: (id: string) => void;
+  /** the design each tile's picture shows (D-32) */
+  pictureFor?: (id: string) => DesignConfig;
+}) {
   const families = [...new Set(list.map((o) => o.family ?? ""))];
   const grouped = families.length > 1;
   return (
@@ -143,11 +187,15 @@ function GroupPicker({ group, list, value, onPick }: { group: OptionGroup; list:
                   key={o.id}
                   selected={o.id === value}
                   onClick={() => onPick(o.id)}
-                  className="min-w-0 px-3 py-2 text-left break-words hyphens-auto"
+                  className={cn("min-w-0 text-left break-words hyphens-auto", pictureFor ? "flex flex-col overflow-hidden p-0" : "px-3 py-2")}
                   label={o.label}
+                  picture={Boolean(pictureFor)}
                 >
-                  <span className="block font-medium">{o.label}</span>
-                  <span className="block text-xs leading-snug text-muted-foreground">{o.description}</span>
+                  {pictureFor && <OptionPicture config={pictureFor(o.id)} />}
+                  <span className={cn("block", pictureFor && "px-3 pt-2 pb-2.5")}>
+                    <span className="block font-medium">{o.label}</span>
+                    <span className="block text-xs leading-snug text-muted-foreground">{o.description}</span>
+                  </span>
                 </Choice>
               ))}
           </div>
@@ -205,6 +253,9 @@ export function OptionsPanel({
   const rule = stoneRule(config, options);
   const styles = optionsFor(options, config.productType, "style");
   const pick = (group: OptionGroup) => (id: string) => onChange({ choices: { ...config.choices, [group]: id } });
+  // what the design would be with one change (the same rules as choosing it, D-25) — for tile pictures
+  const withChange = (patch: Partial<DesignConfig>) => normalizeConfig(applyChange(config, patch, options), options).config;
+  const pictureFor = (group: OptionGroup) => (id: string) => withChange({ choices: { ...config.choices, [group]: id } });
   const detailGroups = (["setting", "profile", "shank", "texture"] as const).filter(
     (g) => optionsFor(options, config.productType, g).length > 0 && (g !== "setting" || hasStone),
   );
@@ -245,7 +296,7 @@ export function OptionsPanel({
         <AccordionItem value="style">
           <AccordionTrigger className="text-base font-semibold">Style</AccordionTrigger>
           <AccordionContent>
-            <GroupPicker group="style" list={styles} value={config.choices?.style} onPick={pick("style")} />
+            <GroupPicker group="style" list={styles} value={config.choices?.style} onPick={pick("style")} pictureFor={pictureFor("style")} />
           </AccordionContent>
         </AccordionItem>
       )}
@@ -427,11 +478,15 @@ export function OptionsPanel({
                           key={c.id}
                           selected={c.id === config.chainStyleId}
                           onClick={() => onChange({ chainStyleId: c.id })}
-                          className="min-w-0 px-3 py-2 text-left break-words hyphens-auto"
+                          className="flex min-w-0 flex-col overflow-hidden p-0 text-left break-words hyphens-auto"
                           label={c.label}
+                          picture
                         >
-                          <span className="block font-medium">{c.label}</span>
-                          <span className="block text-xs leading-snug text-muted-foreground">{c.description}</span>
+                          <OptionPicture config={withChange({ chainStyleId: c.id })} />
+                          <span className="block px-3 pt-2 pb-2.5">
+                            <span className="block font-medium">{c.label}</span>
+                            <span className="block text-xs leading-snug text-muted-foreground">{c.description}</span>
+                          </span>
                         </Choice>
                       ))}
                     </div>
@@ -567,7 +622,13 @@ export function OptionsPanel({
             {detailGroups.map((g) => (
               <div key={g}>
                 {detailGroups.length > 1 && <p className="mb-2 text-sm font-medium">{GROUP_LABEL[g]}</p>}
-                <GroupPicker group={g} list={optionsFor(options, config.productType, g)} value={config.choices?.[g]} onPick={pick(g)} />
+                <GroupPicker
+                  group={g}
+                  list={optionsFor(options, config.productType, g)}
+                  value={config.choices?.[g]}
+                  onPick={pick(g)}
+                  pictureFor={pictureFor(g)}
+                />
               </div>
             ))}
           </AccordionContent>

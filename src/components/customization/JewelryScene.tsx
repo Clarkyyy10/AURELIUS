@@ -83,12 +83,15 @@ function AutoFit({
   fitRef,
   shapeKey,
   elevation = 0.18,
+  margin = 1.4,
 }: {
   target: React.RefObject<THREE.Object3D | null>;
   fitRef?: React.RefObject<(() => void) | null>;
   shapeKey: string;
   /** How far above the piece the camera looks from (0.18 ≈ 10°; 0.9 ≈ 42°, used to look into an engraved ring). */
   elevation?: number;
+  /** empty space around the piece (1.4 leaves room to turn it; tile pictures use less) */
+  margin?: number;
 }) {
   const get = useThree((s) => s.get);
   // Re-run the fit once the orbit controls are registered or the view is resized.
@@ -106,7 +109,7 @@ function AutoFit({
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     const vFov = THREE.MathUtils.degToRad(camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (size.width / size.height));
-    const dist = (sphere.radius * 1.4) / Math.sin(Math.min(vFov, hFov) / 2);
+    const dist = (sphere.radius * margin) / Math.sin(Math.min(vFov, hFov) / 2);
     const dir = new THREE.Vector3(0, elevation, 1).normalize();
     camera.position.copy(sphere.center).addScaledVector(dir, dist);
     camera.near = dist / 100;
@@ -119,7 +122,7 @@ function AutoFit({
       controls.maxDistance = dist * 2.5;
       controls.update();
     }
-  }, [target, get, elevation]);
+  }, [target, get, elevation, margin]);
 
   useEffect(() => {
     if (fitRef) fitRef.current = fit;
@@ -267,6 +270,8 @@ export interface JewelrySceneProps {
   reducedMotion?: boolean;
   /** false: the page scrolls on touch instead of the view turning (until the user taps Rotate) */
   controlsEnabled?: boolean;
+  /** an option tile picture: framed tight, rings seen from a little above so the top shows (D-32) */
+  thumbnail?: boolean;
 }
 
 export function JewelryScene({
@@ -282,8 +287,10 @@ export function JewelryScene({
   fire = false,
   reducedMotion = false,
   controlsEnabled = true,
+  thumbnail = false,
 }: JewelrySceneProps) {
   const resolved = useResolved(config, options);
+  const isRing = config.productType === "ring" || config.productType === "toe_ring";
   const [shadowY, setShadowY] = useState(-1.2);
   const fitKey = `${config.productType}|${config.sizeId}|${config.gemstoneId === "gem-none" ? 0 : config.stoneQuantity}|${config.nameText ?? ""}|${config.fontId ?? ""}|${config.chainStyleId ?? ""}|${config.claspId ?? ""}|${JSON.stringify(config.choices ?? {})}|${config.styleText ?? ""}|${config.engravingText?.trim() ? 1 : 0}`;
   const Model = MODELS[config.productType];
@@ -322,7 +329,8 @@ export function JewelryScene({
           target={piece}
           fitRef={fitRef}
           shapeKey={fitKey}
-          elevation={(config.productType === "ring" || config.productType === "toe_ring") && config.engravingText?.trim() ? 0.95 : 0.18}
+          elevation={isRing && (config.engravingText?.trim() || thumbnail) ? (thumbnail ? 0.55 : 0.95) : 0.18}
+          margin={thumbnail ? 0.78 : 1.4}
         />
         <ContactShadows key={shadowY} position={[0, shadowY, 0]} opacity={0.32} scale={8} blur={2.4} far={4} resolution={256} frames={1} />
         {/* Studio reflections: a darker room with bright light strips gives metal and stones contrast. */}
