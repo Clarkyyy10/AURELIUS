@@ -16,7 +16,7 @@
 
 1. **Transaction core (built first):** product catalog, ready-made orders, quotations, payment recording, order and service status tracking, claim codes, release records.
 2. **Service management:** service catalog, requests, inspection, binding quotation, status from drop-off to claiming.
-3. **3D design customization (built in parallel):** procedural ring viewer in React Three Fiber, version 1 with a plain band, a solitaire and a side-stone style. Estimated weight and price are itemized.
+3. **3D design customization (built in parallel):** procedural viewer in React Three Fiber for all 8 piece types (ring, pendant, name pendant, necklace, bracelet, earrings, anklet, toe ring; D-21, D-25), with a drag-and-drop part tray beside it (D-59). Estimated weight and price are itemized.
 4. **AI chatbot:** Gemini 2.5 Flash. English, Filipino and Taglish. Answers from live database content. Saves drafts only. Never gives binding prices.
 
 ## Key rules

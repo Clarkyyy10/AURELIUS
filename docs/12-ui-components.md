@@ -320,6 +320,15 @@ The fallback uses the same copy as [PUB-04](11-ui-screens.md#pub-04-ring-viewer)
 
 Whether metal and gemstone swatches may show color is an open point for the user ([DESIGN.md section 9](../DESIGN.md#9-metal-and-gemstone-swatches-open-point)). The 3D scene and the swatch chips are product representation, not interface color. `OptionPicker` supports both modes (section 6) so the choice changes one prop default, not the components.
 
+### 5.6 Part tray, drop marker and ghost card (D-59)
+
+- **`PartsTray`** (`src/components/customization/PartsTray.tsx`). Props: `groups` (from `trayFor()` in `src/lib/customization/tray.ts`), `config`, `options`, `picked`, `onPick`, `onPlace`, `onMiss`, `dropRef`, `onDrag`. Group tabs (`role="tablist"`), then a card row (`role="tabpanel"`, `touch-action: pan-x`).
+- **Card.** A real `<button>`: picture (the same tile pictures as D-32), metal or stone swatch, font sample or the name in Cormorant. States in words and border, never colour alone: **On piece** (check + 2 px black border), **Picked** (hand icon + border), unavailable (dashed grey border, the reason as text, `aria-disabled`, reason in the accessible name).
+- **Gestures.** Mouse: a 6 px move starts a drag. Touch: a mostly vertical move over 10 px starts it; a sideways swipe scrolls the row. The gesture is followed on the window. The browser's own image drag is blocked so it can't cancel ours. Near the top or bottom 96 px of the screen, a dragged card scrolls the page.
+- **Ghost card.** A small copy of the card that follows the pointer (portal to `body`, `pointer-events: none`, `aria-hidden`).
+- **Drop marker.** A 44 px round button over the 3D view, placed every frame by `MarkerProjector` (`trayScene.tsx`) on the stone, the top (chain, clasp), the bottom of a ring's band (metal, finish, band details) or the middle of the piece. Its name says where: "Place on the stone", "Place on the band", "Place on the chain", "Place on the name". It is a button only while a card is picked.
+- **Snap.** `PiecePulse` scales the piece up 7% and back in 0.28 s each time a part is placed; off with reduced motion.
+
 ## 6. Option pickers
 
 Screens: PUB-04, CUS-04, and owner option management (OWN-14). Pickers use only the owner's current options (D-17, FR-47). Archived options never appear; options already used in saved drafts keep their snapshot (D-21).

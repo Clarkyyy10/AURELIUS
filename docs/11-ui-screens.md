@@ -82,14 +82,15 @@ Rules that apply to every screen showing a status:
 - **Permission denied:** Visitors can view. The "Order" action opens sign-in with return to this page. Unavailable products show the action disabled with the reason "This product is unavailable."
 - **Status vocabulary:** V-AV.
 
-### PUB-04 Ring viewer
+### PUB-04 Customizer (3D designer)
 
-- **Route:** `/design`. **FRs:** FR-01, FR-02, FR-03, FR-04, FR-05, FR-06, FR-07 (entry), FR-36 (opens a chatbot draft).
-- **Purpose:** Pick ring style (plain band, solitaire, side stones), metal, color or finish, stones and ring size. The 3D scene updates with each change. An itemized estimate of weight and price shows beside it, labeled as an estimate. Rings only in version 1 (N96).
+- **Route:** `/customize` (older notes say `/design`). **FRs:** FR-01, FR-02, FR-03, FR-04, FR-05, FR-06, FR-07 (entry), FR-36 (opens a chatbot draft).
+- **Purpose:** Pick ring style (plain band, solitaire, side stones), metal, color or finish, stones and ring size. The 3D scene updates with each change. An itemized estimate of weight and price shows beside it, labeled as an estimate. All 8 piece types are built (D-21, D-25); the ring-only limit of version 1 (N96) no longer applies.
 - **Loading:** Skeleton for the scene frame and the option panel. Options appear first, so they work before the scene finishes rendering. Target: first render within 5 seconds (Performance NFR, N2).
 - **Empty:** The owner has configured no options for a group (for example no gemstones): the group shows "No options available right now" and the estimate leaves it out. If no ring options exist at all, the screen shows "The ring designer is not available yet" and links to the catalog and the chatbot.
 - **Error:** WebGL not available or scene fails: a message replaces the scene ("Your browser cannot show the 3D view. You can still choose options and see the estimate."). Option pickers and the estimate keep working (Compatibility NFR). Estimate fails to compute: inline alert, and Save and Submit are disabled with the reason.
 - **Permission denied:** Visitors can explore (open point, see section 7). Save draft and Submit open sign-in and keep the chosen options. An unverified email address blocks Submit with "Verify your email address to submit" and a "Resend email" action (FR-41).
+- **Part tray (D-59):** at the top of the options column, "Drag a part onto the piece": group tabs, then a sideways row of cards. Drag a card onto the 3D view, or tap it and press **Place it** (or the marker on the piece). The viewer gets an outline and "Let go to place …" while a card is over it. Undo and Start over sit under the tray; the full list follows under **All options**. Dropping elsewhere says "Dropped outside the piece".
 - **Status vocabulary:** V-CO shows Draft only. A reopened draft whose estimate changed shows a notice "The estimate changed since you saved this design" (N80).
 
 ### PUB-05 Service catalog

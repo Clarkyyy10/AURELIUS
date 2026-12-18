@@ -24,6 +24,32 @@ wrong or unclear; **Build** = stops the build or tests.
 | P2-14 | Email sender (code review)           | An email cut off mid-send (server stopped) would never be retried                                                                          | Minor            | Retry "sending" emails after 10 minutes                                                                                                                                                                                                                                                                                           | Type-check ✔ (live retest with Resend pending)                                      |
 | P2-15 | User report (customizer, 2026-11-24) | The engraving text was saved with the design but never drawn on the 3D piece (FR-05: the viewer must reflect every choice)                 | Major            | Engraving drawn where a jeweler engraves: inside rings, toe rings, bangles, cuffs, tennis and ID bracelets; on the back of pendants; on a tag by the clasp for chains, anklets and name pendants. An engraved ring is shown from above so the text is visible; the panel says where to look; earrings say it is too small to show | Browser check on ring, pendant, necklace, bangle and name pendant ✔                 |
 
+## Drag-and-drop part tray (2026-12-18, D-59)
+
+| #     | Test / where found         | Defect                                                                                                        | Severity | Fix                                                       | Retest                             |
+| ----- | -------------------------- | ------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------- | ---------------------------------- |
+| DD-01 | Browser drag, desktop      | Dragging a card with a picture started the browser's own image drag, which cancelled ours: nothing was placed | Major    | Block `dragstart` on cards                                | Pass                               |
+| DD-02 | Browser drag, touch events | `setPointerCapture` threw for a pointer the browser no longer tracked, leaving a drag stuck half-started      | Major    | Removed; the gesture is followed on the window instead    | Pass                               |
+| DD-03 | Phone layout, 390 px       | On phones the 3D view is above the tray and off screen, so there was nowhere to drop                          | Major    | A dragged card held near the screen edge scrolls the page | Code reviewed; not run (see below) |
+| DD-04 | Browser drag (fast flick)  | A drag that left the card in one move was missed: the card never saw the move                                 | Minor    | Same fix as DD-02                                         | Pass                               |
+
+Automated: `tray.test.ts` (11), `history.test.ts` (4), `PartsTray.test.tsx` (13, including every tray card against the matching options-list button for all 8 piece types). Full suite 476 passed; lint, typecheck and build pass.
+
+### Manual check list (no Playwright in this repo), Chrome phone emulation 390 × 844
+
+| Check                                                                                       | Result                                                                                                    |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Sideways swipe on the card row scrolls the row and starts no drag                           | Pass (touch events)                                                                                       |
+| Upward slide over 10 px starts a drag; "Drop … on the piece" shows                          | Pass                                                                                                      |
+| Drop on the 3D view places the card (twice in a row)                                        | Pass                                                                                                      |
+| Drop elsewhere says "Dropped outside the piece"                                             | Pass                                                                                                      |
+| No sideways page scroll at 390 px                                                           | Pass                                                                                                      |
+| Name pendant: tabs Texture, Material, Color or finish, Font; name field keeps 10 characters | Pass                                                                                                      |
+| Holding a card near the top edge scrolls up to the piece                                    | **Not run:** the test browser was in the background, where animation frames pause. Check on a real phone. |
+| Real phone (touch, vibration)                                                               | **Not run**                                                                                               |
+
+Desktop (browser pane): drag Solitaire onto the view → placed with a toast; tap Ruby → marker "Place on the stone" on the stone → tap → placed; Undo twice → back to Cubic Zirconia, then Plain band; Undo then disabled.
+
 ## Not yet run — needs the Supabase test project and keys (docs/phase2-setup.md)
 
 | Test                                                                                              | Status                                                                                    |

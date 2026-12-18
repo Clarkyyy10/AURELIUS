@@ -79,6 +79,23 @@ The sign-in lockout (15 minutes after 5 failed attempts) and session length (30 
 - **Placeholders** show an example and end with "…". They never replace labels.
 - **Long text.** Names, notes and product titles may be very short or very long. Containers wrap or truncate with `title`-free accessible full text, and flex children use `min-w-0`.
 
+### 2.5 Part tray microcopy and drag alternatives (D-59)
+
+| Where              | Text                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| Tray heading       | Drag a part onto the piece                                                             |
+| Tray hint          | Or tap a card, then press Place it. Esc puts it back.                                  |
+| Card states        | On piece · Picked · (unavailable) the reason, e.g. "Not made in 18K Gold."             |
+| Picked bar         | {Part} picked. Place it, or tap the marker on the piece. [Place it] [Cancel]           |
+| Over the viewer    | Drop {part} on the piece → Let go to place {part}                                      |
+| Placed (toast)     | {Part} is on your piece. (or the adjustment notice, e.g. the style that changed)       |
+| Missed (toast)     | Dropped outside the piece. Drop it on the 3D view, or tap the card and press Place it. |
+| Start over (toast) | Back to the design you started with. Undo brings your changes back.                    |
+
+- **Every drag has a single-pointer way (WCAG 2.5.7):** tap a card, then Place it or the marker.
+- **Keyboard:** Tab to a card, Enter picks it and moves focus to Place it, Enter places it. Esc cancels. Group tabs are buttons.
+- **Scrolling is never trapped:** the card row only takes vertical touch moves as drags; the rest of the page scrolls as usual.
+
 ## 3. Chatbot voice
 
 The chatbot's rules come from FR-35 to FR-40, D-16, D-17 and D-18.
