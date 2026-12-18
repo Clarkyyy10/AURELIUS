@@ -88,11 +88,33 @@ export function PartsTray({ groups, config, options, picked, onPick, onPlace, on
   const [drag, setDrag] = useState<{ card: TrayCard; x: number; y: number } | null>(null);
   const dragCard = drag?.card ?? null;
   const placeRef = useRef<HTMLButtonElement>(null);
+  const cardEls = useRef(new Map<string, HTMLButtonElement>());
+  // The window listeners of the gesture in progress, and the latest callbacks: a drag outlives the
+  // render that started it, so it must always reach the current page state (and be removed on unmount).
+  const detach = useRef<(() => void) | null>(null);
+  const latest = useRef({ onPick, onPlace, onMiss, onDrag });
+  useEffect(() => {
+    latest.current = { onPick, onPlace, onMiss, onDrag };
+  });
+  useEffect(
+    () => () => {
+      detach.current?.();
+      if (gesture.current) cancelAnimationFrame(gesture.current.frame);
+    },
+    [],
+  );
+
+  /** Focus goes back to the card after Place it, Cancel or Esc, so keyboard users keep their place. */
+  const returnFocus = (card: TrayCard) => requestAnimationFrame(() => cardEls.current.get(`${card.group}:${card.id}`)?.focus({ preventScroll: true }));
 
   // Esc puts a picked card back.
   useEffect(() => {
     if (!picked) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onPick(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      onPick(null);
+      requestAnimationFrame(() => cardEls.current.get(`${picked.group}:${picked.id}`)?.focus({ preventScroll: true }));
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [picked, onPick]);
@@ -121,8 +143,8 @@ export function PartsTray({ groups, config, options, picked, onPick, onPlace, on
       g.dragging = true;
       g.frame = requestAnimationFrame(edgeScroll);
       setDrag({ card: g.card, x: e.clientX, y: e.clientY });
-      onPick(null);
-      onDrag({ card: g.card, over: false });
+      latest.current.onPick(null);
+      latest.current.onDrag({ card: g.card, over: false });
     }
     g.nowX = e.clientX;
     g.nowY = e.clientY;
@@ -133,7 +155,7 @@ export function PartsTray({ groups, config, options, picked, onPick, onPlace, on
     const over = overViewer(g.nowX, g.nowY);
     if (over !== g.over) {
       g.over = over;
-      onDrag({ card: g.card, over });
+      latest.current.onDrag({ card: g.card, over });
     }
   };
   // Held near the top or bottom edge, the page scrolls, so the piece comes into view under the card.
@@ -155,21 +177,20 @@ export function PartsTray({ groups, config, options, picked, onPick, onPlace, on
       // the click that may follow a drag is not a tap
       suppressClick.current = true;
       setTimeout(() => (suppressClick.current = false), 0);
-      if (overViewer(e.clientX, e.clientY)) onPlace(g.card);
-      else onMiss();
+      if (overViewer(e.clientX, e.clientY)) latest.current.onPlace(g.card);
+      else latest.current.onMiss();
     }
     stop();
   };
   const stop = () => {
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", onPointerUp);
-    window.removeEventListener("pointercancel", stop);
+    detach.current?.();
+    detach.current = null;
     const wasDragging = gesture.current?.dragging;
     if (gesture.current) cancelAnimationFrame(gesture.current.frame);
     gesture.current = null;
     if (wasDragging) {
       setDrag(null);
-      onDrag(null);
+      latest.current.onDrag(null);
     }
   };
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>, card: TrayCard) => {
@@ -190,6 +211,21 @@ export function PartsTray({ groups, config, options, picked, onPick, onPlace, on
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", stop);
+    detach.current = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", stop);
+    };
+  };
+  // Tabs follow the ARIA pattern: arrow keys, Home and End move between groups.
+  const onTabKey = (e: React.KeyboardEvent) => {
+    const i = groups.findIndex((g) => g.id === group.id);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: groups.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = groups[(to + groups.length) % groups.length];
+    setTab(next.id);
+    document.getElementById(`tray-tab-${next.id}`)?.focus();
   };
   const onClick = (card: TrayCard) => {
     if (suppressClick.current) {
@@ -214,7 +250,7 @@ export function PartsTray({ groups, config, options, picked, onPick, onPlace, on
       </h2>
       <p className="mt-1 text-sm text-grey-700">Or tap a card, then press Place it. Esc puts it back.</p>
 
-      <div role="tablist" aria-label="Part groups" className="mt-4 flex gap-1 overflow-x-auto pb-1">
+      <div role="tablist" aria-label="Part groups" onKeyDown={onTabKey} className="mt-4 flex gap-1 overflow-x-auto pb-1">
         {groups.map((g) => {
           const on = g.id === group.id;
           return (
@@ -224,6 +260,7 @@ export function PartsTray({ groups, config, options, picked, onPick, onPlace, on
               role="tab"
               id={`tray-tab-${g.id}`}
               aria-selected={on}
+              tabIndex={on ? 0 : -1}
               aria-controls="tray-panel"
               onClick={() => setTab(g.id)}
               className={cn(
@@ -237,69 +274,88 @@ export function PartsTray({ groups, config, options, picked, onPick, onPlace, on
         })}
       </div>
 
-      <ul
-        id="tray-panel"
-        role="tabpanel"
-        aria-labelledby={`tray-tab-${group.id}`}
-        className="mt-3 flex snap-x gap-2 overflow-x-auto pb-2"
-        style={{ touchAction: "pan-x" }}
-      >
-        {group.cards.map((card) => {
-          const isPicked = picked?.id === card.id && picked.group === card.group;
-          const off = Boolean(card.unavailableReason);
-          return (
-            <li key={card.id} className="w-[8.5rem] shrink-0 snap-start">
-              <button
-                type="button"
-                aria-label={cardName(card)}
-                aria-pressed={off ? undefined : isPicked}
-                aria-disabled={off || undefined}
-                onPointerDown={(e) => onPointerDown(e, card)}
-                // the picture is an <img>: stop the browser's own image drag, which would cancel this one
-                onDragStart={(e) => e.preventDefault()}
-                onClick={() => onClick(card)}
-                style={{ touchAction: "pan-x" }}
-                className={cn(
-                  "relative flex h-full w-full flex-col overflow-hidden border bg-white text-left text-sm select-none",
-                  off ? "cursor-not-allowed border-dashed border-grey-300 text-grey-500" : "cursor-grab hover:bg-grey-50 active:cursor-grabbing",
-                  !off && (isPicked || card.isCurrent ? "border-black shadow-[inset_0_0_0_1px_#000]" : "border-grey-500"),
-                  dragCard?.id === card.id && "opacity-40",
-                )}
-              >
-                <span className={cn(off && "opacity-50")}>
-                  <CardVisual card={card} config={config} options={options} />
-                </span>
-                <span className="block px-2.5 pt-2 pb-2.5">
-                  <span className="block leading-snug font-medium">{card.label}</span>
-                  {off ? (
-                    <span className="mt-0.5 block text-xs leading-snug">{card.unavailableReason}</span>
-                  ) : isPicked ? (
-                    <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold">
-                      <Hand className="size-3" aria-hidden /> Picked
-                    </span>
-                  ) : card.isCurrent ? (
-                    <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold">
-                      <Check className="size-3" strokeWidth={2.5} aria-hidden /> On piece
-                    </span>
-                  ) : card.sublabel ? (
-                    <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-grey-700">{card.sublabel}</span>
-                  ) : null}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <div id="tray-panel" role="tabpanel" aria-labelledby={`tray-tab-${group.id}`} className="mt-3">
+        <ul className="flex snap-x gap-2 overflow-x-auto pb-2" style={{ touchAction: "pan-x" }}>
+          {group.cards.map((card) => {
+            const isPicked = picked?.id === card.id && picked.group === card.group;
+            const off = Boolean(card.unavailableReason);
+            return (
+              <li key={card.id} className="w-[8.5rem] shrink-0 snap-start">
+                <button
+                  type="button"
+                  ref={(el) => {
+                    const key = `${card.group}:${card.id}`;
+                    if (el) cardEls.current.set(key, el);
+                    else cardEls.current.delete(key);
+                  }}
+                  aria-label={cardName(card)}
+                  aria-pressed={off ? undefined : isPicked}
+                  aria-disabled={off || undefined}
+                  onPointerDown={(e) => onPointerDown(e, card)}
+                  // the picture is an <img>: stop the browser's own image drag, which would cancel this one
+                  onDragStart={(e) => e.preventDefault()}
+                  onClick={() => onClick(card)}
+                  style={{ touchAction: "pan-x" }}
+                  className={cn(
+                    "relative flex h-full w-full flex-col overflow-hidden border bg-white text-left text-sm select-none",
+                    off ? "cursor-not-allowed border-dashed border-grey-300 text-grey-500" : "cursor-grab hover:bg-grey-50 active:cursor-grabbing",
+                    !off && (isPicked || card.isCurrent ? "border-black shadow-[inset_0_0_0_1px_#000]" : "border-grey-500"),
+                    dragCard?.id === card.id && "opacity-40",
+                  )}
+                >
+                  <span className={cn(off && "opacity-50")}>
+                    <CardVisual card={card} config={config} options={options} />
+                  </span>
+                  <span className="block px-2.5 pt-2 pb-2.5">
+                    <span className="block leading-snug font-medium">{card.label}</span>
+                    {off ? (
+                      <span className="mt-0.5 block text-xs leading-snug">{card.unavailableReason}</span>
+                    ) : isPicked ? (
+                      <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold">
+                        <Hand className="size-3" aria-hidden /> Picked
+                      </span>
+                    ) : card.isCurrent ? (
+                      <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold">
+                        <Check className="size-3" strokeWidth={2.5} aria-hidden /> On piece
+                      </span>
+                    ) : card.sublabel ? (
+                      <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-grey-700">{card.sublabel}</span>
+                    ) : null}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
 
       {picked && (
         <div className="mt-2 flex flex-wrap items-center gap-2 border border-black px-3 py-2" role="status">
           <p className="mr-auto text-sm">
             <span className="font-semibold">{picked.label}</span> picked. Place it, or tap the marker on the piece.
           </p>
-          <Button ref={placeRef} type="button" size="sm" className="rounded-none" onClick={() => onPlace(picked)}>
+          <Button
+            ref={placeRef}
+            type="button"
+            size="sm"
+            className="rounded-none"
+            onClick={() => {
+              onPlace(picked);
+              returnFocus(picked);
+            }}
+          >
             Place it
           </Button>
-          <Button type="button" size="sm" variant="outline" className="rounded-none" onClick={() => onPick(null)}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="rounded-none"
+            onClick={() => {
+              onPick(null);
+              returnFocus(picked);
+            }}
+          >
             Cancel
           </Button>
         </div>

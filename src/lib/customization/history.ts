@@ -22,7 +22,8 @@ export function historyReducer(h: History, a: HistoryAction): History {
       // a choice that changes nothing (choosing what is already chosen) is not a step
       if (a.config === h.present || JSON.stringify(a.config) === JSON.stringify(h.present)) return h;
       // Typing a name letter by letter is one undo step, not ten.
-      if (a.typing && a.typing === h.typing) return { ...h, present: a.config };
+      // (Only real typing: one text grows or shrinks from the other. Zodiac buttons replace it.)
+      if (a.typing && a.typing === h.typing && isTyping(textOf(h.present, a.typing), textOf(a.config, a.typing))) return { ...h, present: a.config };
       return { past: [...h.past, h.present].slice(-UNDO_LIMIT), present: a.config, typing: a.typing };
     }
     case "undo": {
@@ -41,3 +42,6 @@ export function typingField(patch: Partial<DesignConfig>): string | undefined {
   const keys = Object.keys(patch);
   return keys.length === 1 && (TEXT_FIELDS as readonly string[]).includes(keys[0]) ? keys[0] : undefined;
 }
+
+const textOf = (c: DesignConfig, field: string) => String((c as unknown as Record<string, unknown>)[field] ?? "");
+const isTyping = (before: string, after: string) => before.startsWith(after) || after.startsWith(before);

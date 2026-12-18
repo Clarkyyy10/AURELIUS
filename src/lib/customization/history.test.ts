@@ -50,6 +50,10 @@ describe("customizer undo (D-59, M5)", () => {
     h = historyReducer(h, { type: "reset", config: cfg(0) });
     h = historyReducer(h, { type: "undo" });
     expect(h.present.materialId).toBe("m5");
+    // picking a zodiac sign replaces the text: each pick is its own step
+    let z = startHistory(cfg(0));
+    for (const sign of ["Aries", "Leo"]) z = historyReducer(z, { type: "set", config: cfg(0, { styleText: sign }), typing: "styleText" });
+    expect(z.past).toHaveLength(2);
     expect(typingField({ nameText: "x" })).toBe("nameText");
     expect(typingField({ materialId: "x" })).toBeUndefined();
   });

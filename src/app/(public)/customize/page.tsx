@@ -138,8 +138,14 @@ function Customizer({
   const [pulse, setPulse] = useState(0);
   const tray = useMemo(() => trayFor(config, options), [config, options]);
   const pick = useCallback((card: TrayCard | null) => setPicked(card), []);
-  const place = (card: TrayCard) => {
+  const place = (chosen: TrayCard) => {
     setPicked(null);
+    // A card picked earlier is looked up again: its patch and reason must match the design as it is now.
+    const card = tray.find((g) => g.id === chosen.group)?.cards.find((c) => c.id === chosen.id);
+    if (!card) {
+      toast.error(`${chosen.label} doesn't fit this piece any more. Pick a part from the tray again.`);
+      return;
+    }
     if (card.unavailableReason) {
       toast.error(card.unavailableReason);
       return;

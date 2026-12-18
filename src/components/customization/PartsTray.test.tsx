@@ -140,3 +140,32 @@ describe("tray cards match the options list (criterion 1)", () => {
     unmount();
   });
 });
+
+describe("PartsTray: focus and tabs (review fixes)", () => {
+  it("sends focus back to the card after Cancel, and arrow keys move between group tabs", async () => {
+    const user = userEvent.setup();
+    render(<Harness config={start("ring")} onPlace={() => {}} />);
+    const first = screen.getAllByRole("tab")[0];
+    first.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getAllByRole("tab")[1]).toHaveFocus();
+    expect(screen.getAllByRole("tab")[1]).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("tab", { name: "Material" }));
+    const card = trayFor(start("ring"), opts)
+      .find((g) => g.id === "material")!
+      .cards.find((c) => !c.isCurrent)!;
+    await user.click(screen.getByRole("button", { name: card.label }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: card.label })).toHaveFocus());
+  });
+
+  it("removes its window listeners when it leaves the page mid-drag", () => {
+    const remove = vi.spyOn(window, "removeEventListener");
+    const { unmount } = render(<Harness config={start("ring")} onPlace={() => {}} />);
+    const btn = screen.getAllByRole("button", { name: /On piece/ })[0];
+    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, clientX: 5, clientY: 5 }));
+    unmount();
+    expect(remove.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(["pointermove", "pointerup", "pointercancel"]));
+    remove.mockRestore();
+  });
+});
