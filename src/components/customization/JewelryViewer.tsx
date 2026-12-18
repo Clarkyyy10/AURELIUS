@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { partContext, partInfo, separateUnavailableReason } from "@/lib/customization/parts";
 import type { CustomizationOptions, DesignConfig } from "@/types";
 import { JewelryScene } from "./JewelryScene";
+import type { Anchor } from "@/lib/customization/tray";
 import { useStudio, type StudioState, type StudioStore } from "./studioStore";
 import { usePrefersReducedMotion, useWebGL } from "./webgl";
 
@@ -111,6 +112,17 @@ export interface JewelryViewerProps {
   studio?: StudioStore;
   /** drawn over the 3D view from `lg` up (the part card) */
   overlay?: React.ReactNode;
+  /** part tray (D-59): a marker on the piece where the picked part goes; tapping it places the part */
+  marker?: ViewerMarker | null;
+  /** part tray (D-59): changes when a part is placed, for a short scale pop */
+  pulseKey?: number;
+}
+
+export interface ViewerMarker {
+  label: string;
+  anchor: Anchor;
+  /** set when the part was picked by a tap: the marker is a button that places it */
+  onPlace?: () => void;
 }
 
 /** One slow turn at most, once (DESIGN.md: the viewer's first rotation never loops). */
@@ -127,6 +139,8 @@ export function JewelryViewer({
   label = "3D preview of your design",
   studio,
   overlay,
+  marker,
+  pulseKey,
 }: JewelryViewerProps) {
   const webgl = useWebGL();
   const reduced = usePrefersReducedMotion();
@@ -169,6 +183,8 @@ export function JewelryViewer({
         label={label}
         studio={studio}
         overlay={overlay}
+        marker={marker ?? null}
+        pulseKey={pulseKey ?? 0}
       />
     );
   }
@@ -262,6 +278,8 @@ function StudioViewer({
   label,
   studio,
   overlay,
+  marker,
+  pulseKey,
 }: {
   config: DesignConfig;
   options: CustomizationOptions;
@@ -279,8 +297,11 @@ function StudioViewer({
   label: string;
   studio?: StudioStore;
   overlay?: React.ReactNode;
+  marker: ViewerMarker | null;
+  pulseKey: number;
 }) {
   const store = studio ?? null;
+  const markerEl = useRef<HTMLButtonElement>(null);
   const state = useStudio(store ?? EMPTY_STORE);
   const [coarse] = useState(isCoarse);
   const [fire] = useState(() => canAffordFire() && !reduced);
@@ -354,6 +375,8 @@ function StudioViewer({
               fire={fire}
               reducedMotion={reduced}
               controlsEnabled={controlsEnabled}
+              marker={marker ? { getEl: () => markerEl.current, anchor: marker.anchor } : null}
+              pulseKey={pulseKey}
             />
             <SnapshotBridge captureRef={captureRef} />
             <ViewBridge viewRef={viewRef} />
@@ -383,6 +406,28 @@ function StudioViewer({
                 {state.selected === id && <Check className="size-3" aria-hidden />}
               </button>
             ))}
+          </div>
+        )}
+        {marker && (
+          // Where the picked part goes (D-59 S1). Positioned every frame by the scene (MarkerProjector).
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <button
+              ref={markerEl}
+              type="button"
+              aria-label={marker.label}
+              disabled={!marker.onPlace}
+              onClick={marker.onPlace}
+              style={{ visibility: "hidden" }}
+              className={cn(
+                "absolute top-0 left-0 flex size-11 items-center justify-center rounded-full border-2 border-black bg-white/90 text-black",
+                marker.onPlace ? "pointer-events-auto" : "pointer-events-none",
+              )}
+            >
+              <Plus className="size-5" strokeWidth={2.5} aria-hidden />
+              <span className="absolute top-full mt-1 border border-black bg-white px-1.5 py-0.5 text-[11px] leading-4 font-medium whitespace-nowrap">
+                {marker.label}
+              </span>
+            </button>
           </div>
         )}
         {overlay && <div className="absolute top-3 right-3 hidden max-h-[calc(100%-1.5rem)] w-72 overflow-y-auto lg:block">{overlay}</div>}

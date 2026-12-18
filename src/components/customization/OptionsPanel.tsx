@@ -97,7 +97,7 @@ const MEASURE: Partial<Record<ProductType, string>> = {
  * The picture on an option tile (D-32): the design with this option, in the customer's metal and stone.
  * A grey plate while it is being made; nothing when the device cannot draw 3D.
  */
-function OptionPicture({ config }: { config: DesignConfig }) {
+export function OptionPicture({ config }: { config: DesignConfig }) {
   const { ref, url, enabled } = useThumbnail<HTMLSpanElement>(config);
   if (!enabled) return null;
   return (

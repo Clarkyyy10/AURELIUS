@@ -1,9 +1,9 @@
 "use client";
 
-import { Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { MessageSquareWarning, Sparkles } from "lucide-react";
+import { MessageSquareWarning, RotateCcw, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,6 +12,10 @@ import { EstimateSummary } from "@/components/customization/EstimateBar";
 import { PageIntro, StoreContainer } from "@/components/shared/PageIntro";
 import { LazyJewelryViewer, LazyThumbnailRenderer, type CaptureFn } from "@/components/customization/LazyViewer";
 import { OptionsPanel } from "@/components/customization/OptionsPanel";
+import { PartsTray } from "@/components/customization/PartsTray";
+import { anchorFor, targetLabel, trayFor, type TrayCard } from "@/lib/customization/tray";
+import { historyReducer, startHistory, typingField } from "@/lib/customization/history";
+import { cn } from "@/lib/utils";
 import { PartCard } from "@/components/customization/PartCard";
 import { createStudioStore, useStudio } from "@/components/customization/studioStore";
 import { partContext, partInfo } from "@/lib/customization/parts";
@@ -93,7 +97,9 @@ function Customizer({
 }) {
   const router = useRouter();
   const { user } = useCurrentUser();
-  const [config, setConfig] = useState(initial);
+  // Undo keeps whole designs (D-59, M5), so it also brings back a piece-type change.
+  const [history, dispatch] = useReducer(historyReducer, initial, startHistory);
+  const config = history.present;
   const [notice, setNotice] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -120,8 +126,47 @@ function Customizer({
   const change = (patch: Partial<DesignConfig>) => {
     // Related choices follow along (new piece type, new style, a stone on a plain style) — D-25.
     const r = normalizeConfig(applyChange(config, patch, options), options);
-    setConfig(r.config);
+    dispatch({ type: "set", config: r.config, typing: typingField(patch) });
     setNotice(r.notices[0] ?? null);
+    return r;
+  };
+
+  // Part tray (D-59): drag a card onto the piece, or tap it and press Place it.
+  const dropRef = useRef<HTMLDivElement>(null);
+  const [picked, setPicked] = useState<TrayCard | null>(null);
+  const [drag, setDrag] = useState<{ card: TrayCard; over: boolean } | null>(null);
+  const [pulse, setPulse] = useState(0);
+  const tray = useMemo(() => trayFor(config, options), [config, options]);
+  const pick = useCallback((card: TrayCard | null) => setPicked(card), []);
+  const place = (card: TrayCard) => {
+    setPicked(null);
+    if (card.unavailableReason) {
+      toast.error(card.unavailableReason);
+      return;
+    }
+    const r = change(card.patch);
+    setPulse((n) => n + 1);
+    if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12); // a short buzz on phones (C1)
+    toast.success(r.notices[0] ?? `${card.label} is on your piece.`);
+  };
+  const active = drag?.card ?? picked;
+  const marker = active
+    ? {
+        label: targetLabel(config.productType, active.group),
+        anchor: anchorFor(config.productType, active.group),
+        onPlace: picked ? () => place(picked) : undefined,
+      }
+    : null;
+  const undo = () => {
+    dispatch({ type: "undo" });
+    setNotice(null);
+    setPicked(null);
+  };
+  const startOver = () => {
+    dispatch({ type: "reset", config: initial });
+    setNotice(null);
+    setPicked(null);
+    toast.success("Back to the design you started with. Undo brings your changes back.");
   };
 
   const startSubmit = async () => {
@@ -227,26 +272,58 @@ function Customizer({
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,670px)_minmax(0,1fr)] lg:gap-12">
         <div className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-          <LazyJewelryViewer
-            config={config}
-            options={options}
-            captureRef={captureRef}
-            controlsPlacement="below"
-            className="aspect-square w-full lg:aspect-auto lg:h-[min(620px,calc(100vh-22rem))]"
-            label={`3D preview: ${labels.finish} ${labels.material} ${labels.productType.toLowerCase()}, ${labels.gemstone}, size ${labels.size}`}
-            studio={studio}
-            overlay={<PartCard store={studio} config={config} options={options} labels={labels} estimate={est} />}
-          />
+          <div
+            ref={dropRef}
+            className={cn("relative outline-offset-4", drag && (drag.over ? "outline-2 outline-black" : "outline-2 outline-dashed outline-grey-500"))}
+          >
+            {drag && (
+              <p className="pointer-events-none absolute top-3 left-3 z-10 border border-black bg-white px-2.5 py-1 text-sm font-medium" role="status">
+                {drag.over ? `Let go to place ${drag.card.label}` : `Drop ${drag.card.label} on the piece`}
+              </p>
+            )}
+            <LazyJewelryViewer
+              config={config}
+              options={options}
+              captureRef={captureRef}
+              controlsPlacement="below"
+              className="aspect-square w-full lg:aspect-auto lg:h-[min(620px,calc(100vh-22rem))]"
+              label={`3D preview: ${labels.finish} ${labels.material} ${labels.productType.toLowerCase()}, ${labels.gemstone}, size ${labels.size}`}
+              studio={studio}
+              overlay={<PartCard store={studio} config={config} options={options} labels={labels} estimate={est} />}
+              marker={marker}
+              pulseKey={pulse}
+            />
+          </div>
           {/* phones and tablets: the part card sits under the controls instead of over the piece */}
           <PartCard store={studio} config={config} options={options} labels={labels} estimate={est} className="mt-4 lg:hidden" />
         </div>
 
         <div className="min-w-0">
+          <PartsTray
+            groups={tray}
+            config={config}
+            options={options}
+            picked={picked}
+            onPick={pick}
+            onPlace={place}
+            onMiss={() => toast("Dropped outside the piece. Drop it on the 3D view, or tap the card and press Place it.")}
+            dropRef={dropRef}
+            onDrag={setDrag}
+          />
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" className="rounded-none" onClick={undo} disabled={history.past.length === 0}>
+              <Undo2 className="size-4" aria-hidden /> Undo
+            </Button>
+            <Button type="button" variant="outline" size="sm" className="rounded-none" onClick={startOver} disabled={history.present === initial}>
+              <RotateCcw className="size-4" aria-hidden /> Start over
+            </Button>
+          </div>
           {notice && (
-            <p className="mb-6 border border-grey-500 px-3 py-2 text-sm" role="status">
+            <p className="mt-6 border border-grey-500 px-3 py-2 text-sm" role="status">
               {notice}
             </p>
           )}
+          <h2 className="mt-10 mb-6 border-t border-grey-300 pt-8 font-heading text-2xl">All options</h2>
           <OptionsPanel config={config} options={options} onChange={change} disabledTypes={revising} />
           {/* draws the pictures on the option tiles, one at a time, off screen (D-32) */}
           <LazyThumbnailRenderer options={options} />

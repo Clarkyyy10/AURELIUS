@@ -16,6 +16,8 @@ import { PendantModel } from "./pendants";
 import { EarringsModel } from "./earrings";
 import { RingModel, ToeRingModel } from "./rings";
 import { FireContext, TextureContext } from "./stones";
+import { MarkerProjector, PiecePulse } from "./trayScene";
+import type { Anchor } from "@/lib/customization/tray";
 import { ExplodeDriver, LabelProjector, PartGlow, StudioContext, partBox, type StudioStore } from "./studio";
 import { chosenOption } from "@/lib/pricing/design";
 import { NecklaceModel } from "./necklaces";
@@ -272,6 +274,10 @@ export interface JewelrySceneProps {
   controlsEnabled?: boolean;
   /** an option tile picture: framed tight, rings seen from a little above so the top shows (D-32) */
   thumbnail?: boolean;
+  /** part tray (D-59): the HTML marker to keep on the piece, and where on the piece */
+  marker?: { getEl: () => HTMLElement | null; anchor: Anchor } | null;
+  /** part tray (D-59): changes when a part is placed, for a short scale pop */
+  pulseKey?: number;
 }
 
 export function JewelryScene({
@@ -288,6 +294,8 @@ export function JewelryScene({
   reducedMotion = false,
   controlsEnabled = true,
   thumbnail = false,
+  marker = null,
+  pulseKey = 0,
 }: JewelrySceneProps) {
   const resolved = useResolved(config, options);
   const isRing = config.productType === "ring" || config.productType === "toe_ring";
@@ -324,6 +332,8 @@ export function JewelryScene({
             <LabelProjector store={studio} />
           </>
         )}
+        {marker && <MarkerProjector getEl={marker.getEl} anchor={marker.anchor} piece={piece} isRing={isRing} />}
+        <PiecePulse piece={piece} pulseKey={pulseKey} reduced={reducedMotion} />
         {/* An engraved ring is seen from above, looking into the band where the text is (FR-05 shows every choice). */}
         <AutoFit
           target={piece}
